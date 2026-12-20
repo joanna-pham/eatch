@@ -1,5 +1,5 @@
 # eatch
-A front-end JavaScript application that utilizes The Movie Database API and the Geoapify Places API to generate random options for a movie and a nearby restaurant for indecisive users.
+A front-end JavaScript application that utilizes The Movie Database API and OpenStreetMap to generate random options for a movie and a nearby restaurant for indecisive users.
 
 ## Technologies Used
 * Bootstrap 4
@@ -12,7 +12,8 @@ https://joanna-pham.github.io/eatch/
 
 ## Features
 * Users can generate a random movie and restaurant
-* Restaurants are picked from places within about 5 miles of the user's location (from the browser, or estimated from their IP address if they don't share it)
+* Users enter a city and a search radius (1 to 25 miles), and a restaurant is picked from places in that area
+* The last city and radius are remembered for the next visit
 
 ## Preview
 ![preview](images/preview.gif)
@@ -26,8 +27,6 @@ https://joanna-pham.github.io/eatch/
     cd eatch
     ```
 
-2. Register for personal API keys at [Geoapify](https://myprojects.geoapify.com) (free plan: 3,000 requests/day, no credit card) and [The Movie Database API](https://developers.themoviedb.org/3/getting-started/introduction).
+2. Restaurant data comes from OpenStreetMap ([Nominatim](https://nominatim.org/) for finding the city and the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) for restaurants), which needs no sign-up or API key. Movie data needs a personal key from [The Movie Database API](https://developers.themoviedb.org/3/getting-started/introduction).
 
-3. Paste your Geoapify key into `GEOAPIFY_API_KEY` at the top of `main.js`. In the Geoapify dashboard, restrict the key to your site's address (for example `https://joanna-pham.github.io`) so it can't be used elsewhere.
-
-4. Serve the folder locally (for example with VS Code's Live Server, or `python -m http.server 8000`) and open it in your browser. Browsers only share the user's location with pages served over `https` or from `localhost`.
+3. Open `index.html` in your browser, or serve the folder locally (for example with VS Code's Live Server).

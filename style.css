@@ -59,6 +59,20 @@ h1 {
   font-style: italic;
 }
 
+.search-card {
+  width: 91.666%;
+  max-width: 560px;
+}
+
+.search-card label {
+  color: #4D5262;
+  font-weight: 600;
+}
+
+.btn-style:disabled {
+  cursor: wait;
+}
+
 .restaurant-image {
   max-width: 100%;
   width: 100%;

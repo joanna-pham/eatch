@@ -40,10 +40,25 @@
       <img src="images/logo.gif" class="logo-img mt-5 m-auto" id="logo">
     </div>
 
-    <div class="col-11 d-flex justify-content-center m-auto">
-      <button type="button" class="btn btn-style m-4" id="btnRegenerate" data-toggle="modal"
-        data-target="#loadingModal">What to eatch?</button>
-    </div>
+    <form id="searchForm" class="search-card bg-white rounded mx-auto my-4 p-3" novalidate>
+      <div class="form-row">
+        <div class="col-sm-8 form-group mb-sm-0">
+          <label for="cityInput">City</label>
+          <input type="text" class="form-control" id="cityInput" name="city" placeholder="e.g. Irvine, CA"
+            autocomplete="address-level2" aria-describedby="cityError">
+          <div class="invalid-feedback" id="cityError" aria-live="polite"></div>
+        </div>
+        <div class="col-sm-4 form-group mb-sm-0">
+          <label for="radiusInput">Radius (miles)</label>
+          <input type="number" class="form-control" id="radiusInput" name="radius" value="5" min="1" max="25"
+            step="1" inputmode="numeric" aria-describedby="radiusError">
+          <div class="invalid-feedback" id="radiusError" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="d-flex justify-content-center">
+        <button type="submit" class="btn btn-style mt-3" id="btnRegenerate">What to eatch?</button>
+      </div>
+    </form>
 
 
 

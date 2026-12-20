@@ -1,9 +1,10 @@
-// Geoapify Places API (free plan: 3,000 requests/day, no credit card).
-// Get a key at https://myprojects.geoapify.com and paste it below.
-// In the Geoapify dashboard, restrict the key to your site's address
-// (e.g. https://joanna-pham.github.io) so nobody else can use it.
-var GEOAPIFY_API_KEY = 'YOUR_GEOAPIFY_API_KEY';
-var SEARCH_RADIUS_METERS = 8000; // about 5 miles
+// Restaurants come from OpenStreetMap, which is free and needs no sign-up or API key:
+// Nominatim turns the city name into a map location, and the Overpass API
+// finds restaurants within the chosen radius of it.
+var GEOCODE_URL = 'https://nominatim.openstreetmap.org/search';
+var OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+var MAX_RADIUS_MILES = 25;
+var METERS_PER_MILE = 1609.34;
 
 var cuisineImage = {
   american: './images/food-american.jpg',
@@ -41,10 +42,71 @@ var header = document.getElementById('header')
 header.addEventListener('click', handleHome)
 
 var btnRegen = document.getElementById('btnRegenerate');
-btnRegen.addEventListener('click', handleClick);
+var searchForm = document.getElementById('searchForm');
+var cityInput = document.getElementById('cityInput');
+var radiusInput = document.getElementById('radiusInput');
+var cityError = document.getElementById('cityError');
+var radiusError = document.getElementById('radiusError');
+var restaurantSearchKey = null; // which city + radius restaurantArray belongs to
+var cityLocations = {}; // city name -> map location, so each city is only looked up once
+
+searchForm.addEventListener('submit', handleClick);
+
+// show a field's error when the visitor leaves it, and clear it as soon as it's fixed
+cityInput.addEventListener('blur', function () { validateField(cityInput) });
+radiusInput.addEventListener('blur', function () { validateField(radiusInput) });
+cityInput.addEventListener('input', function () {
+  if (cityInput.classList.contains('is-invalid')) validateField(cityInput)
+});
+radiusInput.addEventListener('input', function () {
+  if (radiusInput.classList.contains('is-invalid')) validateField(radiusInput)
+});
+
+// fill in the last search so returning visitors can click straight away
+try {
+  cityInput.value = localStorage.getItem('eatchCity') || '';
+  radiusInput.value = localStorage.getItem('eatchRadius') || radiusInput.value;
+} catch (e) { }
 
 
-function handleClick() { //when button is clicked, ajax requests are called
+// Returns an error message for the field, or '' when it's valid
+function fieldError(input) {
+  var value = input.value.trim();
+  if (input === cityInput) {
+    return value ? '' : 'Enter a city, like "Irvine, CA".';
+  }
+  var radius = Number(value);
+  if (!value || isNaN(radius) || radius < 1 || radius > MAX_RADIUS_MILES) {
+    return 'Enter a radius from 1 to ' + MAX_RADIUS_MILES + ' miles.';
+  }
+  return '';
+}
+
+function setFieldError(input, message) {
+  var errorElt = input === cityInput ? cityError : radiusError;
+  errorElt.textContent = message;
+  input.classList.toggle('is-invalid', !!message);
+  input.setAttribute('aria-invalid', message ? 'true' : 'false');
+}
+
+function validateField(input) {
+  var message = fieldError(input);
+  setFieldError(input, message);
+  return !message;
+}
+
+function handleClick(event) { //when the form is sent, ajax requests are called
+  event.preventDefault();
+
+  var cityOk = validateField(cityInput);
+  var radiusOk = validateField(radiusInput);
+  if (!cityOk || !radiusOk) {
+    (cityOk ? radiusInput : cityInput).focus();
+    return;
+  }
+  var city = cityInput.value.trim();
+  var radiusMiles = Number(radiusInput.value);
+
   reset();
 
   rowMovie.classList.add('row', 'border', 'border-white', 'rounded', 'bg-white', 'mx-1', 'my-3')
@@ -53,6 +115,7 @@ function handleClick() { //when button is clicked, ajax requests are called
   rowPlace.classList.remove('d-none')
 
   loadingModal.classList.remove('d-none');
+  btnRegen.disabled = true;
 
   // the movie and the restaurant load side by side; hide the spinner when both are done
   var pending = 2;
@@ -60,6 +123,7 @@ function handleClick() { //when button is clicked, ajax requests are called
     pending--;
     if (pending === 0) {
       loadingModal.classList.add('d-none');
+      btnRegen.disabled = false;
     }
   }
 
@@ -78,9 +142,13 @@ function handleClick() { //when button is clicked, ajax requests are called
     complete: done
   })
 
-  //Geoapify: restaurants near the visitor
-  loadRestaurants(function (restaurants) {
+  //OpenStreetMap: restaurants near the chosen city
+  loadRestaurants(city, radiusMiles, function (restaurants) {
     renderRestaurant(restaurants)
+    try {
+      localStorage.setItem('eatchCity', city);
+      localStorage.setItem('eatchRadius', radiusMiles);
+    } catch (e) { }
     done()
   }, function (title, text) {
     showMessage(rowPlace, placeText, title, text)
@@ -90,76 +158,97 @@ function handleClick() { //when button is clicked, ajax requests are called
   btnRegen.textContent = "Regenerate"
 }
 
-// Finds restaurants near the visitor, then calls onSuccess(list) or onError(title, text).
-// The list is kept, so Regenerate picks a new restaurant without searching again.
-function loadRestaurants(onSuccess, onError) {
-  if (!GEOAPIFY_API_KEY || GEOAPIFY_API_KEY === 'YOUR_GEOAPIFY_API_KEY') {
-    onError("Restaurant search isn't set up yet", "Add a Geoapify API key at the top of main.js to find restaurants near you.")
-    return
-  }
-  if (restaurantArray && restaurantArray.length) {
+// Finds restaurants within radiusMiles of the city, then calls onSuccess(list)
+// or onError(title, text). The list is kept, so Regenerate with the same city
+// and radius picks a new restaurant without searching again.
+function loadRestaurants(city, radiusMiles, onSuccess, onError) {
+  var searchKey = city.toLowerCase() + '|' + radiusMiles;
+  if (restaurantArray && restaurantArray.length && restaurantSearchKey === searchKey) {
     onSuccess(restaurantArray)
     return
   }
 
-  getVisitorLocation(function (location) {
+  findCity(city, function (location) {
+    var query = '[out:json][timeout:25];' +
+      'nwr["amenity"="restaurant"]["name"](around:' + Math.round(radiusMiles * METERS_PER_MILE) + ',' + location.lat + ',' + location.lon + ');' +
+      'out center tags 300;';
     $.ajax({
-      url: 'https://api.geoapify.com/v2/places',
-      method: 'GET',
-      data: {
-        categories: 'catering.restaurant',
-        filter: 'circle:' + location.lon + ',' + location.lat + ',' + SEARCH_RADIUS_METERS,
-        bias: 'proximity:' + location.lon + ',' + location.lat,
-        limit: 100,
-        apiKey: GEOAPIFY_API_KEY
-      },
+      url: OVERPASS_URL,
+      method: 'POST',
+      data: { data: query },
       success: function (data) {
-        var places = (data.features || []).filter(function (feature) {
-          return feature.properties && feature.properties.name
+        var places = (data.elements || []).map(function (element) {
+          var lat = element.lat !== undefined ? element.lat : element.center && element.center.lat;
+          var lon = element.lon !== undefined ? element.lon : element.center && element.center.lon;
+          return {
+            tags: element.tags || {},
+            lat: lat,
+            lon: lon,
+            distanceMiles: lat !== undefined ? milesBetween(location.lat, location.lon, lat, lon) : null,
+            cityLabel: location.label
+          }
         })
         if (!places.length) {
-          onError("No restaurants found nearby", "We couldn't find any restaurants within 5 miles of you. Click Regenerate to try again.")
+          onError("No restaurants found", "We couldn't find any restaurants within " + radiusMiles + " miles of " + location.label + ". Try a bigger radius.")
           return
         }
         restaurantArray = places
+        restaurantSearchKey = searchKey
         onSuccess(restaurantArray)
       },
       error: function (data) {
-        console.log("Geoapify Error:", data)
-        onError("Couldn't load a restaurant", "The restaurant service didn't respond. Check your connection, then click Regenerate.")
+        console.log("Overpass Error:", data)
+        onError("Couldn't load a restaurant", "The restaurant service is busy or didn't respond. Wait a moment, then click Regenerate.")
       }
     })
   }, function () {
-    onError("We couldn't tell where you are", "Allow location access for this site in your browser, then click Regenerate.")
+    setFieldError(cityInput, 'We couldn\'t find "' + city + '". Check the spelling, or add the state, like "Irvine, CA".')
+    onError("We couldn't find that city", 'Check the spelling of "' + city + '", or add the state or country, like "Irvine, CA".')
+  }, function () {
+    onError("Couldn't look up that city", "The map service didn't respond. Check your connection, then click Regenerate.")
   })
 }
 
-// Asks the browser for the visitor's location. If they say no (or it isn't
-// available), falls back to an approximate location from their IP address.
-function getVisitorLocation(onLocation, onFail) {
-  function fromIpAddress() {
-    $.ajax({
-      url: 'https://api.geoapify.com/v1/ipinfo',
-      method: 'GET',
-      data: { apiKey: GEOAPIFY_API_KEY },
-      success: function (data) {
-        if (data && data.location) {
-          onLocation({ lat: data.location.latitude, lon: data.location.longitude })
-        } else {
-          onFail()
-        }
-      },
-      error: onFail
-    })
-  }
-
-  if (!navigator.geolocation) {
-    fromIpAddress()
+// Looks up a city name on OpenStreetMap. Calls onFound({ lat, lon, label }),
+// onNotFound() when there's no match, or onError() when the lookup fails.
+function findCity(city, onFound, onNotFound, onError) {
+  var cacheKey = city.toLowerCase();
+  if (cityLocations[cacheKey]) {
+    onFound(cityLocations[cacheKey])
     return
   }
-  navigator.geolocation.getCurrentPosition(function (position) {
-    onLocation({ lat: position.coords.latitude, lon: position.coords.longitude })
-  }, fromIpAddress, { timeout: 10000, maximumAge: 600000 })
+  $.ajax({
+    url: GEOCODE_URL,
+    method: 'GET',
+    data: { q: city, format: 'jsonv2', limit: 1, addressdetails: 0 },
+    success: function (results) {
+      if (!results || !results.length) {
+        onNotFound()
+        return
+      }
+      var match = results[0];
+      cityLocations[cacheKey] = {
+        lat: Number(match.lat),
+        lon: Number(match.lon),
+        label: match.name || city
+      };
+      onFound(cityLocations[cacheKey])
+    },
+    error: function (data) {
+      console.log("Nominatim Error:", data)
+      onError()
+    }
+  })
+}
+
+// Straight-line distance between two points, in miles
+function milesBetween(lat1, lon1, lat2, lon2) {
+  var toRadians = Math.PI / 180;
+  var dLat = (lat2 - lat1) * toRadians;
+  var dLon = (lon2 - lon1) * toRadians;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * toRadians) * Math.cos(lat2 * toRadians) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 // Shows a short message inside a card in place of its usual content
@@ -174,20 +263,16 @@ function showMessage(row, textDiv, title, text) {
   row.append(textDiv);
 }
 
-// "mexican;tex-mex" or "catering.restaurant.pizza" -> ['mexican', 'tex-mex']
-function getCuisines(place) {
-  var raw = (place.catering && place.catering.cuisine) ||
-    (place.datasource && place.datasource.raw && place.datasource.raw.cuisine) || '';
-  var cuisines = raw ? raw.toLowerCase().split(/[;,]\s*/) : [];
-  if (!cuisines.length && place.categories) {
-    place.categories.forEach(function (category) {
-      var match = category.match(/^catering\.restaurant\.(.+)$/);
-      if (match) {
-        cuisines.push(match[1]);
-      }
-    })
-  }
-  return cuisines.filter(Boolean);
+// OpenStreetMap cuisine tag "mexican;tex-mex" -> ['mexican', 'tex-mex']
+function getCuisines(tags) {
+  return (tags.cuisine || '').toLowerCase().split(/[;,]\s*/).filter(Boolean);
+}
+
+// Builds "123 Main St, Irvine, CA 92618" from OpenStreetMap address tags
+function getAddress(tags) {
+  var street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  var stateZip = [tags['addr:state'], tags['addr:postcode']].filter(Boolean).join(' ');
+  return [street, tags['addr:city'], stateZip].filter(Boolean).join(', ');
 }
 
 // 'tex-mex' -> 'Tex-Mex', 'steak_house' -> 'Steak House'
@@ -230,8 +315,8 @@ function renderMovie() { //define function has a function keyword -- i.e. render
 
 function renderRestaurant() {
   var randomNumber = Math.floor(Math.random() * restaurantArray.length)
-  var randomPlace = restaurantArray[randomNumber].properties
-  var raw = (randomPlace.datasource && randomPlace.datasource.raw) || {}
+  var randomPlace = restaurantArray[randomNumber]
+  var tags = randomPlace.tags
 
   var placeHeaderDiv = document.createElement('div');
   placeHeaderDiv.classList.add('col-11', 'm-2', 'd-flex', 'justify-content-center', 'align-items-center')
@@ -245,7 +330,7 @@ function renderRestaurant() {
   var placeImageDiv = document.createElement('div');
   placeImageDiv.classList.add('col-sm-3', 'd-flex', 'justify-content-center', 'align-items-center')
 
-  var cuisines = getCuisines(randomPlace);
+  var cuisines = getCuisines(tags);
   var cuisineImgUrl = null;
   for (var i = 0; i < cuisines.length; i++) {
     if (cuisineImage.hasOwnProperty(cuisines[i])) {
@@ -256,17 +341,21 @@ function renderRestaurant() {
   placeImg.src = cuisineImgUrl || './images/food-image.png';
 
   var pEltPlace = document.createElement('h2');
-  pEltPlace.textContent = randomPlace.name;
+  pEltPlace.textContent = tags.name;
 
-  var pPlaceAddress = document.createElement('p');
-  pPlaceAddress.textContent = randomPlace.address_line2 || randomPlace.formatted || '';
+  var details = [pEltPlace];
 
-  var details = [pEltPlace, pPlaceAddress];
+  var address = getAddress(tags);
+  if (address) {
+    var pPlaceAddress = document.createElement('p');
+    pPlaceAddress.textContent = address;
+    details.push(pPlaceAddress);
+  }
 
-  if (typeof randomPlace.distance === 'number') {
+  if (typeof randomPlace.distanceMiles === 'number') {
     var pDistance = document.createElement('p');
-    var miles = randomPlace.distance / 1609.34;
-    pDistance.textContent = (miles < 0.1 ? 'Less than 0.1' : miles.toFixed(1)) + ' miles away';
+    var miles = randomPlace.distanceMiles;
+    pDistance.textContent = (miles < 0.1 ? 'Less than 0.1' : miles.toFixed(1)) + ' miles from ' + randomPlace.cityLabel;
     details.push(pDistance);
   }
 
@@ -276,14 +365,14 @@ function renderRestaurant() {
     details.push(pCuisine);
   }
 
-  var phone = (randomPlace.contact && randomPlace.contact.phone) || raw.phone;
+  var phone = tags.phone || tags['contact:phone'];
   if (phone) {
     var pNumber = document.createElement('p');
     pNumber.textContent = phone;
     details.push(pNumber);
   }
 
-  var hours = randomPlace.opening_hours || raw.opening_hours;
+  var hours = tags.opening_hours;
   if (hours) {
     var pTime = document.createElement('p');
     pTime.textContent = "Hours: " + hours;
@@ -293,7 +382,7 @@ function renderRestaurant() {
   var pMap = document.createElement('p');
   var mapLink = document.createElement('a');
   mapLink.href = 'https://www.google.com/maps/search/?api=1&query=' +
-    encodeURIComponent(randomPlace.name + ', ' + (randomPlace.formatted || ''));
+    encodeURIComponent(tags.name + ', ' + (address || randomPlace.cityLabel));
   mapLink.target = '_blank';
   mapLink.rel = 'noopener';
   mapLink.textContent = 'Open in Google Maps';
@@ -307,8 +396,7 @@ function renderRestaurant() {
 
   var attribution = document.createElement('p');
   attribution.setAttribute('class', 'disclaimer-text')
-  attribution.innerHTML = 'Restaurant data: <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a> | ' +
-    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+  attribution.innerHTML = 'Restaurant data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
   details.push(attribution);
 
   placeText.append.apply(placeText, details);
