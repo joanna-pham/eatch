@@ -2,7 +2,7 @@
 A front-end JavaScript application that utilizes The Movie Database API and OpenStreetMap to generate random options for a movie and a nearby restaurant for indecisive users.
 
 ## Technologies Used
-* Bootstrap 4
+* jQuery
 * CSS3
 * HTML5
 * JavaScript
@@ -13,6 +13,7 @@ https://joanna-pham.github.io/eatch/
 ## Features
 * Users can generate a random movie and restaurant
 * Users enter a city and a search radius (1 to 25 miles), and a restaurant is picked from places in that area
+* Users can shuffle just the movie, just the restaurant, or both
 * The last city and radius are remembered for the next visit
 
 ## Preview

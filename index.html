@@ -5,65 +5,77 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EATCH</title>
-
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.5.2/css/bootstrap.min.css">
-  <link rel="stylesheet" href="//use.fontawesome.com/releases/v5.0.7/css/all.css">
   <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
-  <div class="header-tag header-style justify-content-center align-items-center">
-    <div id="header" class="cursor-pointer">
-      <h1 class="text-center py-2 header-text">
-        <i class="fas fa-home pr-2"></i>EATCH</h1>
-    </div>
-  </div>
+  <header class="topbar">
+    <a href="./" class="brand" aria-label="EATCH home">
+      <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" />
+      </svg>
+      EATCH
+    </a>
+  </header>
 
-  <div class="spinner-container d-none" id="loadingModal">
-    <img src="./images/spinner-icon.gif" class="loading-spinner">
-  </div>
+  <main>
+    <section class="hero" id="hero">
+      <img src="images/logo.gif" class="hero-logo" alt="">
+      <h1 class="hero-title">Can't decide what to do tonight?</h1>
+      <p class="hero-subtitle">Tell us where you are. We'll pick a movie to watch and a restaurant to eat at.</p>
+    </section>
 
-  <div class="container">
-
-    <div class="row mx-auto justify-content-center align-items-center my-4 py-3 d-none" id="rowMovie">
-      <div class="col-sm-7 movie-text" id="movieText"></div>
-    </div>
-
-    <div class="row mx-auto my-0 justify-content-center align-items-center my-4 py-3 d-none" id="rowPlace">
-      <div class="col-sm-7 place-text" id="placeText"></div>
-    </div>
-  </div>
-
-  <div>
-    <div class="col-11 d-flex justify-content-center align-items-center m-auto">
-      <img src="images/logo.gif" class="logo-img mt-5 m-auto" id="logo">
-    </div>
-
-    <form id="searchForm" class="search-card bg-white rounded mx-auto my-4 p-3" novalidate>
-      <div class="form-row">
-        <div class="col-sm-8 form-group mb-sm-0">
-          <label for="cityInput">City</label>
-          <input type="text" class="form-control" id="cityInput" name="city" placeholder="e.g. Irvine, CA"
-            autocomplete="address-level2" aria-describedby="cityError">
-          <div class="invalid-feedback" id="cityError" aria-live="polite"></div>
-        </div>
-        <div class="col-sm-4 form-group mb-sm-0">
-          <label for="radiusInput">Radius (miles)</label>
-          <input type="number" class="form-control" id="radiusInput" name="radius" value="5" min="1" max="25"
-            step="1" inputmode="numeric" aria-describedby="radiusError">
-          <div class="invalid-feedback" id="radiusError" aria-live="polite"></div>
-        </div>
+    <form id="searchForm" class="search-card" novalidate>
+      <div class="field">
+        <label for="cityInput" class="field-label">City</label>
+        <input type="text" class="text-input" id="cityInput" name="city" placeholder="e.g. Irvine, CA"
+          autocomplete="address-level2" aria-describedby="cityError">
+        <p class="field-error" id="cityError" aria-live="polite"></p>
       </div>
-      <div class="d-flex justify-content-center">
-        <button type="submit" class="btn btn-style mt-3" id="btnRegenerate">What to eatch?</button>
-      </div>
+
+      <fieldset class="field">
+        <legend class="field-label">Distance</legend>
+        <div class="chips" id="radiusChips">
+          <label class="chip"><input type="radio" name="radius" value="1"><span>1 mi</span></label>
+          <label class="chip"><input type="radio" name="radius" value="3"><span>3 mi</span></label>
+          <label class="chip"><input type="radio" name="radius" value="5" checked><span>5 mi</span></label>
+          <label class="chip"><input type="radio" name="radius" value="10"><span>10 mi</span></label>
+          <label class="chip"><input type="radio" name="radius" value="25"><span>25 mi</span></label>
+        </div>
+      </fieldset>
+
+      <button type="submit" class="btn btn-primary btn-block" id="btnRegenerate">Pick my movie &amp; meal</button>
     </form>
 
+    <section class="results" id="results" hidden aria-labelledby="resultsTitle">
+      <div class="results-header">
+        <div>
+          <h2 class="results-title" id="resultsTitle" tabindex="-1">Tonight's plan</h2>
+          <p class="results-subtitle" id="resultsSubtitle"></p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnShuffleBoth">
+          <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22M18 2l4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8M18 14l4 4-4 4" />
+          </svg>
+          Shuffle both
+        </button>
+      </div>
 
+      <div class="card-grid">
+        <article class="card" id="movieCard" aria-live="polite" aria-busy="false"></article>
+        <article class="card" id="placeCard" aria-live="polite" aria-busy="false"></article>
+      </div>
+    </section>
 
-  </div>
+    <p class="sr-only" id="statusMessage" role="status"></p>
+  </main>
 
+  <footer class="footer">
+    Movie data from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>.
+    Restaurant data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank"
+      rel="noopener">OpenStreetMap</a> contributors.
+  </footer>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.js"></script>
   <script src="main.js"></script>
