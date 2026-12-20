@@ -4,55 +4,132 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EATCH</title>
-
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.5.2/css/bootstrap.min.css">
-  <link rel="stylesheet" href="//use.fontawesome.com/releases/v5.0.7/css/all.css">
-  <link rel="stylesheet" href="style.css">
+  <meta name="description" content="Can't decide? Eatch picks a movie to watch and a restaurant near you for tonight.">
+  <meta name="theme-color" content="#01161E">
+  <title>Eatch: dinner and a movie, decided</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
 
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="header-tag header-style justify-content-center align-items-center">
-    <div id="header" class="cursor-pointer">
-      <h1 class="text-center py-2 header-text">
-        <i class="fas fa-home pr-2"></i>EATCH</h1>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="./" class="brand">eatch</a>
+      <button type="button" class="location-pill" id="btnLocation" hidden aria-haspopup="dialog">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        <span id="locationLabel"></span><span class="sr-only">. Change location</span>
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
     </div>
-  </div>
+  </header>
 
-  <div class="spinner-container d-none" id="loadingModal">
-    <img src="./images/spinner-icon.gif" class="loading-spinner">
-  </div>
+  <main id="main">
+    <!-- First visit: ask where they are -->
+    <section class="welcome" id="welcome" aria-labelledby="welcomeTitle">
+      <img src="images/hero-illustration.webp" class="welcome-art" alt="" width="380" height="299">
+      <h1 id="welcomeTitle">Dinner and a movie, decided.</h1>
+      <p class="welcome-lead">Tell us where you are. We'll pick a movie and a restaurant nearby. Keep what you like and shuffle the rest.</p>
 
-  <div class="container">
+      <form class="location-form" id="welcomeForm" novalidate>
+        <div class="field">
+          <label for="welcomeCity">City</label>
+          <input type="text" id="welcomeCity" name="city" class="text-input" autocomplete="address-level2"
+            placeholder="e.g. Irvine, CA" aria-describedby="welcomeCityError">
+          <p class="field-error" id="welcomeCityError"></p>
+        </div>
+        <fieldset class="field">
+          <legend>How far will you go?</legend>
+          <div class="segmented" data-radius></div>
+        </fieldset>
+        <button type="submit" class="btn btn-primary btn-large btn-block">Plan my night</button>
+      </form>
+    </section>
 
-    <div class="row mx-auto justify-content-center align-items-center my-4 py-3 d-none" id="rowMovie">
-      <div class="col-sm-7 movie-text" id="movieText"></div>
-    </div>
+    <!-- The plan -->
+    <section class="plan" id="plan" hidden aria-labelledby="planTitle">
+      <div class="plan-head">
+        <h1 id="planTitle" tabindex="-1">Tonight's plan</h1>
+        <p class="plan-hint">Tap <strong>Keep</strong> on what you like, then shuffle the rest.</p>
+      </div>
 
-    <div class="row mx-auto my-0 justify-content-center align-items-center my-4 py-3 d-none" id="rowPlace">
-      <div class="col-sm-7 place-text" id="placeText"></div>
-    </div>
-  </div>
+      <div class="slots">
+        <article class="slot" id="movieSlot" aria-labelledby="movieSlotLabel">
+          <header class="slot-head">
+            <h2 class="slot-label" id="movieSlotLabel">Watch</h2>
+            <label class="sr-only" for="genreSelect">Movie genre</label>
+            <select id="genreSelect" class="filter-select"></select>
+            <button type="button" class="keep-btn" data-slot="movie" aria-pressed="false" disabled>
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <span class="keep-text">Keep</span><span class="sr-only"> movie</span>
+            </button>
+          </header>
+          <div class="slot-body" id="movieBody"></div>
+        </article>
 
-  <div>
-    <div class="col-11 d-flex justify-content-center align-items-center m-auto">
-      <img src="images/logo.gif" class="logo-img mt-5 m-auto" id="logo">
-    </div>
+        <article class="slot" id="placeSlot" aria-labelledby="placeSlotLabel">
+          <header class="slot-head">
+            <h2 class="slot-label" id="placeSlotLabel">Eat</h2>
+            <label class="sr-only" for="cuisineSelect">Cuisine</label>
+            <select id="cuisineSelect" class="filter-select" disabled>
+              <option value="">Any cuisine</option>
+            </select>
+            <button type="button" class="keep-btn" data-slot="place" aria-pressed="false" disabled>
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <span class="keep-text">Keep</span><span class="sr-only"> restaurant</span>
+            </button>
+          </header>
+          <div class="slot-body" id="placeBody"></div>
+        </article>
+      </div>
 
-    <div class="col-11 d-flex justify-content-center m-auto">
-      <button type="button" class="btn btn-style m-4" id="btnRegenerate" data-toggle="modal"
-        data-target="#loadingModal">What to eatch?</button>
-    </div>
+      <div class="dock">
+        <div class="dock-inner">
+          <button type="button" class="btn btn-primary btn-large dock-shuffle" id="btnShuffle" disabled aria-keyshortcuts="Space">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22M18 2l4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8M18 14l4 4-4 4"/></svg>
+            <span id="shuffleText">Shuffle</span>
+            <kbd class="kbd" aria-hidden="true">Space</kbd>
+          </button>
+          <button type="button" class="btn btn-secondary btn-large btn-square" id="btnShare" disabled aria-label="Share plan" title="Share plan">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
 
+  <!-- Change location -->
+  <dialog class="sheet" id="locationDialog" aria-labelledby="dialogTitle">
+    <form class="location-form" id="dialogForm" novalidate>
+      <div class="sheet-head">
+        <h2 id="dialogTitle">Change location</h2>
+        <button type="button" class="btn-close" id="btnCloseDialog" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <label for="dialogCity">City</label>
+        <input type="text" id="dialogCity" name="city" class="text-input" autocomplete="address-level2"
+          placeholder="e.g. Irvine, CA" aria-describedby="dialogCityError">
+        <p class="field-error" id="dialogCityError"></p>
+      </div>
+      <fieldset class="field">
+        <legend>How far will you go?</legend>
+        <div class="segmented" data-radius></div>
+      </fieldset>
+      <button type="submit" class="btn btn-primary btn-large btn-block">Update plan</button>
+    </form>
+  </dialog>
 
+  <p class="sr-only" id="statusMessage" role="status"></p>
 
-  </div>
+  <footer class="footer">
+    <p>Movies from <a href="https://www.stremio.com/" target="_blank" rel="noopener">Cinemeta</a> and
+      <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>.
+      Restaurants and maps © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</p>
+  </footer>
 
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.js"></script>
-  <script src="main.js"></script>
-
+  <script src="./main.js"></script>
 </body>
 
 </html>
