@@ -130,8 +130,9 @@ img {
 }
 
 .hero-logo {
-  width: 220px;
-  margin: 0 auto;
+  width: 320px;
+  height: auto;
+  margin: var(--space-4) auto var(--space-5);
 }
 
 .hero-title {
@@ -575,7 +576,8 @@ img {
   }
 
   .hero-logo {
-    width: 180px;
+    width: 240px;
+    margin-bottom: var(--space-4);
   }
 
   .search-card {
