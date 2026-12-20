@@ -3,7 +3,11 @@
 // finds restaurants within the chosen radius of it.
 var GEOCODE_URL = 'https://nominatim.openstreetmap.org/search';
 var OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-var TMDB_URL = 'https://api.themoviedb.org/3/movie/top_rated?api_key=b67aeeb26d6866b85c4c2077bf8bbfc0&language=en-US&page=';
+// Movies come from Cinemeta (the free catalog behind the Stremio app; no sign-up or key),
+// with The Movie Database as a backup in case Cinemeta is down.
+var CINEMETA_URL = 'https://v3-cinemeta.strem.io/catalog/movie/top';
+var TMDB_URL = 'https://api.themoviedb.org/3/movie/popular?api_key=b67aeeb26d6866b85c4c2077bf8bbfc0&language=en-US&page=';
+var REQUEST_TIMEOUT_MS = 12000; // give up on a slow service instead of loading forever
 var METERS_PER_MILE = 1609.34;
 var RADIUS_OPTIONS = [1, 3, 5, 10, 25];
 
@@ -50,6 +54,8 @@ var resultsSubtitle = document.getElementById('resultsSubtitle');
 var movieCard = document.getElementById('movieCard');
 var placeCard = document.getElementById('placeCard');
 var statusMessage = document.getElementById('statusMessage');
+
+$.ajaxSetup({ timeout: REQUEST_TIMEOUT_MS });
 
 searchForm.addEventListener('submit', handleSearch);
 btnShuffleBoth.addEventListener('click', function () {
@@ -112,7 +118,7 @@ function runSearch(city, radiusMiles) {
     done();
   }, function () {
     showCardMessage(movieCard, 'Watch this', "Couldn't load a movie",
-      "The movie service didn't respond. Check your connection and try again.", retryLastSearch);
+      "The movie services didn't respond in time. Check your connection and try again.", retryLastSearch);
     done();
   });
 
@@ -175,19 +181,44 @@ function describePicks() {
 
 // ---------- Data ----------
 
-// The Movie Database: top-rated movies, loaded once per visit from a random page for variety
+// Loads a list of popular movies once per visit: Cinemeta first, then TMDB as a backup.
+// Each movie is { title, year, rating, overview, poster, link }.
 function loadMovies(onSuccess, onError) {
   if (movieArray && movieArray.length) {
     onSuccess();
     return;
   }
-  var page = 1 + Math.floor(Math.random() * 5);
+  function useMovies(list) {
+    movieArray = list.filter(function (movie) { return movie.title && movie.poster });
+    return movieArray.length > 0;
+  }
+
+  // Cinemeta returns 50 or so movies per page; start at a random page for variety
+  var skip = 50 * Math.floor(Math.random() * 4);
   $.ajax({
-    url: TMDB_URL + page,
+    url: CINEMETA_URL + (skip ? '/skip=' + skip : '') + '.json',
+    method: 'GET',
+    dataType: 'json',
+    success: function (data) {
+      if (useMovies((data.metas || []).map(fromCinemeta))) {
+        onSuccess();
+      } else {
+        loadMoviesFromTmdb(useMovies, onSuccess, onError);
+      }
+    },
+    error: function (data) {
+      console.log('Cinemeta Error:', data);
+      loadMoviesFromTmdb(useMovies, onSuccess, onError);
+    }
+  });
+}
+
+function loadMoviesFromTmdb(useMovies, onSuccess, onError) {
+  $.ajax({
+    url: TMDB_URL + (1 + Math.floor(Math.random() * 5)),
     method: 'GET',
     success: function (data) {
-      movieArray = (data.results || []).filter(function (movie) { return movie.poster_path });
-      if (movieArray.length) {
+      if (useMovies((data.results || []).map(fromTmdb))) {
         onSuccess();
       } else {
         onError();
@@ -198,6 +229,30 @@ function loadMovies(onSuccess, onError) {
       onError();
     }
   });
+}
+
+function fromCinemeta(meta) {
+  var imdbId = meta.imdb_id || meta.id || '';
+  if (!/^tt\d+$/.test(imdbId)) imdbId = '';
+  return {
+    title: meta.name,
+    year: String(meta.releaseInfo || meta.year || '').slice(0, 4),
+    rating: Number(meta.imdbRating) || null,
+    overview: meta.description || '',
+    poster: meta.poster || (imdbId ? 'https://images.metahub.space/poster/medium/' + imdbId + '/img' : ''),
+    link: imdbId ? 'https://www.imdb.com/title/' + imdbId + '/' : null
+  };
+}
+
+function fromTmdb(movie) {
+  return {
+    title: movie.title,
+    year: (movie.release_date || '').slice(0, 4),
+    rating: movie.vote_average || null,
+    overview: movie.overview || '',
+    poster: movie.poster_path ? 'https://image.tmdb.org/t/p/w342' + movie.poster_path : '',
+    link: 'https://www.themoviedb.org/movie/' + movie.id
+  };
 }
 
 // Finds restaurants within radiusMiles of the city, then calls onSuccess()
@@ -219,6 +274,7 @@ function loadRestaurants(city, radiusMiles, onSuccess, onError) {
     $.ajax({
       url: OVERPASS_URL,
       method: 'POST',
+      timeout: 30000,
       data: { data: query },
       success: function (data) {
         var places = (data.elements || []).map(function (element) {
@@ -309,9 +365,8 @@ function shufflePlace() {
 }
 
 function renderMovie(movie) {
-  var posterUrl = 'https://image.tmdb.org/t/p/w342' + movie.poster_path;
-  var year = (movie.release_date || '').slice(0, 4);
-  var meta = [year, movie.vote_average ? '★ ' + movie.vote_average.toFixed(1) : ''].filter(Boolean).join(' · ');
+  var posterUrl = movie.poster;
+  var meta = [movie.year, movie.rating ? '★ ' + movie.rating.toFixed(1) : ''].filter(Boolean).join(' · ');
 
   movieCard.innerHTML = '';
   movieCard.setAttribute('aria-busy', 'false');
@@ -323,6 +378,13 @@ function renderMovie(movie) {
   var poster = el('img', 'poster-img');
   poster.src = posterUrl;
   poster.alt = 'Poster for ' + movie.title;
+  // if the poster can't load, show a plain placeholder instead of a broken image
+  poster.onerror = function () {
+    var fallback = el('div', 'poster-fallback', movie.title);
+    fallback.setAttribute('aria-hidden', 'true');
+    backdrop.remove();
+    poster.replaceWith(fallback);
+  };
   media.append(backdrop, poster, el('span', 'card-label', 'Watch this'));
 
   var body = el('div', 'card-body');
@@ -331,13 +393,11 @@ function renderMovie(movie) {
   if (movie.overview) body.append(el('p', 'card-text', movie.overview));
 
   var actions = el('div', 'card-actions');
-  actions.append(
-    actionButton('Shuffle movie', SHUFFLE_ICON, function () {
-      shuffleMovie();
-      announce('New movie: ' + currentMovie.title + '.');
-    }),
-    actionLink('Movie details', INFO_ICON, 'https://www.themoviedb.org/movie/' + movie.id)
-  );
+  actions.append(actionButton('Shuffle movie', SHUFFLE_ICON, function () {
+    shuffleMovie();
+    announce('New movie: ' + currentMovie.title + '.');
+  }));
+  if (movie.link) actions.append(actionLink('Movie details', INFO_ICON, movie.link));
 
   movieCard.append(media, body, actions);
 }

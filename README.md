@@ -1,5 +1,5 @@
 # eatch
-A front-end JavaScript application that utilizes The Movie Database API and OpenStreetMap to generate random options for a movie and a nearby restaurant for indecisive users.
+A front-end JavaScript application that utilizes Cinemeta, The Movie Database API and OpenStreetMap to generate random options for a movie and a nearby restaurant for indecisive users.
 
 ## Technologies Used
 * jQuery
@@ -28,6 +28,6 @@ https://joanna-pham.github.io/eatch/
     cd eatch
     ```
 
-2. Restaurant data comes from OpenStreetMap ([Nominatim](https://nominatim.org/) for finding the city and the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) for restaurants), which needs no sign-up or API key. Movie data needs a personal key from [The Movie Database API](https://developers.themoviedb.org/3/getting-started/introduction).
+2. Restaurant data comes from OpenStreetMap ([Nominatim](https://nominatim.org/) for finding the city and the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) for restaurants), which needs no sign-up or API key. Movie data comes from Cinemeta (the free catalog behind Stremio, no key needed), with [The Movie Database API](https://developers.themoviedb.org/3/getting-started/introduction) as a backup if Cinemeta doesn't respond.
 
 3. Open `index.html` in your browser, or serve the folder locally (for example with VS Code's Live Server).

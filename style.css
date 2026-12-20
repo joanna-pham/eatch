@@ -454,6 +454,24 @@ img {
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 
+.poster-fallback {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88%;
+  aspect-ratio: 2 / 3;
+  padding: var(--space-4);
+  border: 1px solid var(--steel);
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  color: var(--cream);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
 .card-label {
   position: absolute;
   top: var(--space-3);
