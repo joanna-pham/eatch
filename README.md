@@ -2,7 +2,6 @@
 A front-end JavaScript application that utilizes Cinemeta, The Movie Database API and OpenStreetMap to generate random options for a movie and a nearby restaurant for indecisive users.
 
 ## Technologies Used
-* jQuery
 * CSS3
 * HTML5
 * JavaScript
@@ -12,9 +11,12 @@ https://joanna-pham.github.io/eatch/
 
 ## Features
 * Users can generate a random movie and restaurant
-* Users enter a city and a search radius (1 to 25 miles), and a restaurant is picked from places in that area
-* Users can shuffle just the movie, just the restaurant, or both
-* The last city and radius are remembered for the next visit
+* Enter a city and how far you'll go (1 to 25 miles) to get a movie and a nearby restaurant
+* Tap **Keep** on what you like, then **Shuffle** the rest (or press Space on a keyboard)
+* Filter movies by genre and restaurants by the cuisines that are actually nearby
+* See the restaurant on a map, get directions, call, or visit its website
+* Share or copy the plan
+* Returning visitors go straight to a new plan for their last city; change it from the location button at the top
 
 ## Preview
 ![preview](images/preview.gif)

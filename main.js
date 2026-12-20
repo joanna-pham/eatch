@@ -1,234 +1,292 @@
-// Restaurants come from OpenStreetMap, which is free and needs no sign-up or API key:
-// Nominatim turns the city name into a map location, and the Overpass API
-// finds restaurants within the chosen radius of it.
+// Eatch picks a movie and a restaurant for tonight.
+//
+// Data sources (all free, no sign-up or API key):
+// - Movies: Cinemeta (the catalog behind the Stremio app), with The Movie Database as a backup.
+// - Restaurants: OpenStreetMap. Nominatim finds the city, Overpass finds restaurants near it.
+
 var GEOCODE_URL = 'https://nominatim.openstreetmap.org/search';
 var OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-// Movies come from Cinemeta (the free catalog behind the Stremio app; no sign-up or key),
-// with The Movie Database as a backup in case Cinemeta is down.
 var CINEMETA_URL = 'https://v3-cinemeta.strem.io/catalog/movie/top';
-var TMDB_URL = 'https://api.themoviedb.org/3/movie/popular?api_key=b67aeeb26d6866b85c4c2077bf8bbfc0&language=en-US&page=';
+var TMDB_URL = 'https://api.themoviedb.org/3/discover/movie?api_key=b67aeeb26d6866b85c4c2077bf8bbfc0&language=en-US&sort_by=popularity.desc&vote_count.gte=200';
 var REQUEST_TIMEOUT_MS = 12000; // give up on a slow service instead of loading forever
+var OVERPASS_TIMEOUT_MS = 30000;
 var METERS_PER_MILE = 1609.34;
 var RADIUS_OPTIONS = [1, 3, 5, 10, 25];
+var DEFAULT_RADIUS = 5;
+var RECENT_LIMIT = 12; // don't repeat a pick until this many others have been shown
 
-var cuisineImage = {
-  american: './images/food-american.jpg',
-  california: './images/food-american.jpg',
-  burger: './images/food-american.jpg',
-  barbecue: './images/food-american.jpg',
-  steak_house: './images/food-american.jpg',
-  diner: './images/food-american.jpg',
-  sandwich: './images/food-american.jpg',
-  cuban: './images/food-cuban.jpg',
-  dessert: './images/food-dessert.jpg',
-  ice_cream: './images/food-dessert.jpg',
-  cake: './images/food-dessert.jpg',
-  donut: './images/food-dessert.jpg',
-  mexican: './images/food-mexican.jpg',
-  'tex-mex': './images/food-mexican.jpg',
-  seafood: './images/food-seafood.jpg',
-  fish: './images/food-seafood.jpg',
-  vegetarian: './images/food-vegetarian.jpg',
-  vegan: './images/food-vegetarian.jpg'
-}
+// [Cinemeta genre name, TMDB genre id]
+var GENRES = [
+  ['Comedy', 35], ['Action', 28], ['Drama', 18], ['Horror', 27], ['Romance', 10749],
+  ['Animation', 16], ['Sci-Fi', 878], ['Thriller', 53], ['Family', 10751]
+];
 
-var SHUFFLE_ICON = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22M18 2l4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8M18 14l4 4-4 4"/></svg>';
-var MAP_ICON = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
-var INFO_ICON = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
+var MAP_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+var PHONE_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>';
+var EXTERNAL_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
 
-var movieArray = null;
-var restaurantArray = null;
-var currentMovie = null;
-var currentPlace = null;
-var restaurantSearchKey = null; // which city + radius restaurantArray belongs to
-var cityLocations = {}; // city name -> map location, so each city is only looked up once
-var lastSearch = null; // { city, radiusMiles } of the last search, for "Try again"
+var state = {
+  location: null, // { city, radiusMiles, lat, lon, label }
+  genre: '',
+  cuisine: '',
+  movies: {}, // genre -> list of movies, loaded once per visit
+  places: null, // restaurants near state.location
+  movie: null,
+  place: null,
+  kept: { movie: false, place: false },
+  recent: { movie: [], place: [] },
+  loading: { movie: false, place: false }
+};
+var cityLocations = {}; // city name -> { lat, lon, label }, so each city is looked up once
 
-var searchForm = document.getElementById('searchForm');
-var cityInput = document.getElementById('cityInput');
-var cityError = document.getElementById('cityError');
-var btnSearch = document.getElementById('btnRegenerate');
-var btnShuffleBoth = document.getElementById('btnShuffleBoth');
-var results = document.getElementById('results');
-var resultsSubtitle = document.getElementById('resultsSubtitle');
-var movieCard = document.getElementById('movieCard');
-var placeCard = document.getElementById('placeCard');
+var welcome = document.getElementById('welcome');
+var plan = document.getElementById('plan');
+var planTitle = document.getElementById('planTitle');
+var btnLocation = document.getElementById('btnLocation');
+var locationLabel = document.getElementById('locationLabel');
+var dialog = document.getElementById('locationDialog');
+var genreSelect = document.getElementById('genreSelect');
+var cuisineSelect = document.getElementById('cuisineSelect');
+var movieSlot = document.getElementById('movieSlot');
+var placeSlot = document.getElementById('placeSlot');
+var movieBody = document.getElementById('movieBody');
+var placeBody = document.getElementById('placeBody');
+var btnShuffle = document.getElementById('btnShuffle');
+var shuffleText = document.getElementById('shuffleText');
+var btnShare = document.getElementById('btnShare');
 var statusMessage = document.getElementById('statusMessage');
+var keepButtons = {
+  movie: document.querySelector('.keep-btn[data-slot="movie"]'),
+  place: document.querySelector('.keep-btn[data-slot="place"]')
+};
+var toastTimer;
 
-$.ajaxSetup({ timeout: REQUEST_TIMEOUT_MS });
+init();
 
-searchForm.addEventListener('submit', handleSearch);
-btnShuffleBoth.addEventListener('click', function () {
-  shuffleMovie();
-  shufflePlace();
-  announce('Shuffled. ' + describePicks());
-});
+// ---------- Setup ----------
 
-// clear the city error as soon as the visitor fixes it
-cityInput.addEventListener('input', function () {
-  if (cityInput.getAttribute('aria-invalid') === 'true' && cityInput.value.trim()) setCityError('');
-});
+function init() {
+  document.querySelectorAll('[data-radius]').forEach(buildRadiusControl);
 
-// fill in the last search so returning visitors can start straight away
-try {
-  cityInput.value = localStorage.getItem('eatchCity') || '';
-  setRadius(Number(localStorage.getItem('eatchRadius')) || 5);
-} catch (e) { }
+  genreSelect.append(new Option('Any genre', ''));
+  GENRES.forEach(function (genre) { genreSelect.append(new Option(genre[0], genre[0])); });
 
-// ---------- Search ----------
+  setupLocationForm(document.getElementById('welcomeForm'));
+  setupLocationForm(document.getElementById('dialogForm'));
 
-function handleSearch(event) {
-  event.preventDefault();
-
-  var city = cityInput.value.trim();
-  if (!city) {
-    setCityError('Enter a city, like "Irvine, CA".');
-    cityInput.focus();
-    return;
-  }
-  setCityError('');
-  runSearch(city, getRadius());
-}
-
-function runSearch(city, radiusMiles) {
-  lastSearch = { city: city, radiusMiles: radiusMiles };
-  document.body.classList.add('has-results');
-  results.hidden = false;
-  resultsSubtitle.textContent = 'Within ' + radiusMiles + ' mi of ' + city;
-  btnShuffleBoth.disabled = true;
-  setSearching(true);
-  announce('Finding a movie and a restaurant near ' + city + '.');
-
-  showSkeleton(movieCard);
-  showSkeleton(placeCard);
-  scrollToResults();
-
-  var pending = 2;
-  function done() {
-    pending--;
-    if (pending === 0) {
-      setSearching(false);
-      btnShuffleBoth.disabled = !(currentMovie && currentPlace);
-      announce(describePicks());
-    }
-  }
-
-  loadMovies(function () {
-    shuffleMovie();
-    done();
-  }, function () {
-    showCardMessage(movieCard, 'Watch this', "Couldn't load a movie",
-      "The movie services didn't respond in time. Check your connection and try again.", retryLastSearch);
-    done();
+  btnLocation.addEventListener('click', openLocationDialog);
+  document.getElementById('btnCloseDialog').addEventListener('click', function () { dialog.close(); });
+  // close when the backdrop is clicked
+  dialog.addEventListener('click', function (event) {
+    if (event.target === dialog) dialog.close();
   });
 
-  loadRestaurants(city, radiusMiles, function () {
-    try {
-      localStorage.setItem('eatchCity', city);
-      localStorage.setItem('eatchRadius', radiusMiles);
-    } catch (e) { }
-    shufflePlace();
-    done();
-  }, function (title, text, canRetry) {
-    showCardMessage(placeCard, 'Eat this', title, text, canRetry ? retryLastSearch : null);
-    done();
+  btnShuffle.addEventListener('click', shuffle);
+  btnShare.addEventListener('click', sharePlan);
+  keepButtons.movie.addEventListener('click', function () { toggleKeep('movie'); });
+  keepButtons.place.addEventListener('click', function () { toggleKeep('place'); });
+
+  genreSelect.addEventListener('change', function () {
+    state.genre = genreSelect.value;
+    setKept('movie', false);
+    loadMovie();
+  });
+  cuisineSelect.addEventListener('change', function () {
+    state.cuisine = cuisineSelect.value;
+    setKept('place', false);
+    pickPlace();
+    if (state.place) announce('New restaurant: ' + state.place.name + '.');
+  });
+
+  // Space shuffles, like Coolors, when focus isn't on a control
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== ' ' || plan.hidden || dialog.open) return;
+    if (event.target.closest('button, a, input, select, textarea, iframe, [contenteditable]')) return;
+    event.preventDefault();
+    if (!btnShuffle.disabled) shuffle();
+  });
+
+  // returning visitors go straight to a new plan
+  var saved = loadSaved();
+  setRadius(saved.radiusMiles);
+  if (saved.city) {
+    document.querySelectorAll('input[name="city"]').forEach(function (input) { input.value = saved.city; });
+    startPlan(saved.city, saved.radiusMiles);
+  }
+}
+
+function buildRadiusControl(container, index) {
+  RADIUS_OPTIONS.forEach(function (miles) {
+    var id = 'radius' + index + '-' + miles;
+    var input = el('input');
+    input.type = 'radio';
+    input.name = 'radius';
+    input.id = id;
+    input.value = miles;
+    var label = el('label', null, miles + ' mi');
+    label.htmlFor = id;
+    container.append(input, label);
   });
 }
 
-function retryLastSearch() {
-  if (lastSearch) runSearch(lastSearch.city, lastSearch.radiusMiles);
-}
-
-function setSearching(isSearching) {
-  btnSearch.disabled = isSearching;
-  btnSearch.textContent = isSearching ? 'Picking…' : 'Pick my movie & meal';
-}
-
-function setCityError(message) {
-  cityError.textContent = message;
-  cityInput.setAttribute('aria-invalid', message ? 'true' : 'false');
-}
-
-function getRadius() {
-  var checked = searchForm.querySelector('input[name="radius"]:checked');
-  return checked ? Number(checked.value) : 5;
-}
-
-// selects the radius chip closest to the saved value
+// selects the radius option closest to `miles` in every form
 function setRadius(miles) {
   var closest = RADIUS_OPTIONS.reduce(function (best, option) {
     return Math.abs(option - miles) < Math.abs(best - miles) ? option : best;
   });
-  var input = searchForm.querySelector('input[name="radius"][value="' + closest + '"]');
-  if (input) input.checked = true;
-}
-
-function scrollToResults() {
-  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  results.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-}
-
-function announce(text) {
-  statusMessage.textContent = text;
-}
-
-function describePicks() {
-  var parts = [];
-  if (currentMovie) parts.push('Watch ' + currentMovie.title + '.');
-  if (currentPlace) parts.push('Eat at ' + currentPlace.tags.name + '.');
-  return parts.join(' ');
-}
-
-// ---------- Data ----------
-
-// Loads a list of popular movies once per visit: Cinemeta first, then TMDB as a backup.
-// Each movie is { title, year, rating, overview, poster, link }.
-function loadMovies(onSuccess, onError) {
-  if (movieArray && movieArray.length) {
-    onSuccess();
-    return;
-  }
-  function useMovies(list) {
-    movieArray = list.filter(function (movie) { return movie.title && movie.poster });
-    return movieArray.length > 0;
-  }
-
-  // Cinemeta returns 50 or so movies per page; start at a random page for variety
-  var skip = 50 * Math.floor(Math.random() * 4);
-  $.ajax({
-    url: CINEMETA_URL + (skip ? '/skip=' + skip : '') + '.json',
-    method: 'GET',
-    dataType: 'json',
-    success: function (data) {
-      if (useMovies((data.metas || []).map(fromCinemeta))) {
-        onSuccess();
-      } else {
-        loadMoviesFromTmdb(useMovies, onSuccess, onError);
-      }
-    },
-    error: function (data) {
-      console.log('Cinemeta Error:', data);
-      loadMoviesFromTmdb(useMovies, onSuccess, onError);
-    }
+  document.querySelectorAll('input[name="radius"][value="' + closest + '"]').forEach(function (input) {
+    input.checked = true;
   });
 }
 
-function loadMoviesFromTmdb(useMovies, onSuccess, onError) {
-  $.ajax({
-    url: TMDB_URL + (1 + Math.floor(Math.random() * 5)),
-    method: 'GET',
-    success: function (data) {
-      if (useMovies((data.results || []).map(fromTmdb))) {
-        onSuccess();
-      } else {
-        onError();
-      }
-    },
-    error: function (data) {
-      console.log('TMDB Error:', data);
-      onError();
-    }
+function loadSaved() {
+  try {
+    return {
+      city: localStorage.getItem('eatchCity') || '',
+      radiusMiles: Number(localStorage.getItem('eatchRadius')) || DEFAULT_RADIUS
+    };
+  } catch (e) {
+    return { city: '', radiusMiles: DEFAULT_RADIUS };
+  }
+}
+
+function save(city, radiusMiles) {
+  try {
+    localStorage.setItem('eatchCity', city);
+    localStorage.setItem('eatchRadius', radiusMiles);
+  } catch (e) { }
+}
+
+// ---------- Location ----------
+
+function setupLocationForm(form) {
+  var input = form.elements.city;
+  var error = document.getElementById(input.getAttribute('aria-describedby'));
+  var submit = form.querySelector('[type="submit"]');
+  var submitText = submit.textContent;
+
+  function setError(message) {
+    error.textContent = message;
+    input.setAttribute('aria-invalid', message ? 'true' : 'false');
+  }
+
+  // clear the error as soon as the visitor starts fixing it
+  input.addEventListener('input', function () {
+    if (input.getAttribute('aria-invalid') === 'true') setError('');
   });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var city = input.value.trim();
+    var checked = form.querySelector('input[name="radius"]:checked');
+    var radiusMiles = checked ? Number(checked.value) : DEFAULT_RADIUS;
+
+    if (!city) {
+      setError('Enter a city, like "Irvine, CA".');
+      input.focus();
+      return;
+    }
+    setError('');
+    submit.disabled = true;
+    submit.textContent = 'Finding ' + city + '…';
+
+    // find the city before leaving the form, so a typo can be fixed right here
+    findCity(city).then(function (location) {
+      submit.disabled = false;
+      submit.textContent = submitText;
+      if (dialog.open) dialog.close();
+      startPlan(city, radiusMiles, location);
+    }, function (reason) {
+      submit.disabled = false;
+      submit.textContent = submitText;
+      setError(reason === 'not-found'
+        ? 'We couldn\'t find "' + city + '". Check the spelling or add the state, like "Irvine, CA".'
+        : "The map service didn't respond. Check your connection and try again.");
+      input.focus();
+    });
+  });
+}
+
+function openLocationDialog() {
+  var input = document.getElementById('dialogCity');
+  if (state.location) {
+    input.value = state.location.city;
+    setRadius(state.location.radiusMiles);
+  }
+  dialog.showModal();
+  input.select();
+}
+
+// Shows the plan for a city. `location` is passed when the city was already looked up.
+function startPlan(city, radiusMiles, location) {
+  var needsMovie = !state.movie && !state.loading.movie;
+  state.location = { city: city, radiusMiles: radiusMiles };
+  state.places = null;
+  state.place = null;
+  state.cuisine = '';
+  setKept('place', false);
+  save(city, radiusMiles);
+
+  locationLabel.textContent = city + ' · ' + radiusMiles + ' mi';
+  btnLocation.hidden = false;
+  welcome.hidden = true;
+  plan.hidden = false;
+  document.body.classList.add('has-plan');
+  planTitle.textContent = 'Tonight in ' + city;
+  planTitle.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+
+  if (needsMovie) loadMovie();
+  loadPlaces(location);
+}
+
+// ---------- Movies ----------
+
+function loadMovie() {
+  var genre = state.genre;
+  setLoading('movie', true);
+  getMovies(genre).then(function (list) {
+    if (genre !== state.genre) return; // the visitor picked another genre meanwhile
+    setLoading('movie', false);
+    pickMovie(list);
+    announce('Watch ' + state.movie.title + '.');
+  }, function (error) {
+    if (genre !== state.genre) return;
+    console.log('Movie error:', error);
+    setLoading('movie', false);
+    state.movie = null;
+    showMessage(movieBody, "Couldn't load a movie",
+      "The movie services didn't respond. Check your connection and try again.",
+      'Try again', loadMovie);
+    updateControls();
+  });
+}
+
+// Resolves with a list of { title, year, rating, overview, poster, link, linkLabel }:
+// Cinemeta first, then TMDB as a backup.
+function getMovies(genre) {
+  if (state.movies[genre]) return Promise.resolve(state.movies[genre]);
+
+  function usable(list) {
+    list = list.filter(function (movie) { return movie.title && movie.poster; });
+    if (!list.length) throw new Error('No movies');
+    state.movies[genre] = list;
+    return list;
+  }
+
+  // start at a random page for variety; genre lists are shorter
+  var skip = 50 * Math.floor(Math.random() * (genre ? 2 : 4));
+  var extras = [genre ? 'genre=' + encodeURIComponent(genre) : '', skip ? 'skip=' + skip : ''].filter(Boolean).join('&');
+  var cinemeta = CINEMETA_URL + (extras ? '/' + extras : '') + '.json';
+
+  return getJson(cinemeta)
+    .then(function (data) { return usable((data.metas || []).map(fromCinemeta)); })
+    .catch(function (error) {
+      console.log('Cinemeta error:', error);
+      var tmdbGenre = GENRES.filter(function (g) { return g[0] === genre; })[0];
+      var url = TMDB_URL + '&page=' + (1 + Math.floor(Math.random() * 5)) + (tmdbGenre ? '&with_genres=' + tmdbGenre[1] : '');
+      return getJson(url).then(function (data) { return usable((data.results || []).map(fromTmdb)); });
+    });
 }
 
 function fromCinemeta(meta) {
@@ -240,7 +298,8 @@ function fromCinemeta(meta) {
     rating: Number(meta.imdbRating) || null,
     overview: meta.description || '',
     poster: meta.poster || (imdbId ? 'https://images.metahub.space/poster/medium/' + imdbId + '/img' : ''),
-    link: imdbId ? 'https://www.imdb.com/title/' + imdbId + '/' : null
+    link: imdbId ? 'https://www.imdb.com/title/' + imdbId + '/' : null,
+    linkLabel: 'IMDb'
   };
 }
 
@@ -251,264 +310,396 @@ function fromTmdb(movie) {
     rating: movie.vote_average || null,
     overview: movie.overview || '',
     poster: movie.poster_path ? 'https://image.tmdb.org/t/p/w342' + movie.poster_path : '',
-    link: 'https://www.themoviedb.org/movie/' + movie.id
+    link: 'https://www.themoviedb.org/movie/' + movie.id,
+    linkLabel: 'TMDB'
   };
 }
 
-// Finds restaurants within radiusMiles of the city, then calls onSuccess()
-// or onError(title, text, canRetry). The list is kept, so the same city and
-// radius are only searched once.
-function loadRestaurants(city, radiusMiles, onSuccess, onError) {
-  var searchKey = city.toLowerCase() + '|' + radiusMiles;
-  if (restaurantArray && restaurantArray.length && restaurantSearchKey === searchKey) {
-    onSuccess();
-    return;
-  }
-  restaurantArray = null;
-  currentPlace = null;
-
-  findCity(city, function (location) {
-    var query = '[out:json][timeout:25];' +
-      'nwr["amenity"="restaurant"]["name"](around:' + Math.round(radiusMiles * METERS_PER_MILE) + ',' + location.lat + ',' + location.lon + ');' +
-      'out center tags 300;';
-    $.ajax({
-      url: OVERPASS_URL,
-      method: 'POST',
-      timeout: 30000,
-      data: { data: query },
-      success: function (data) {
-        var places = (data.elements || []).map(function (element) {
-          var lat = element.lat !== undefined ? element.lat : element.center && element.center.lat;
-          var lon = element.lon !== undefined ? element.lon : element.center && element.center.lon;
-          return {
-            tags: element.tags || {},
-            distanceMiles: lat !== undefined ? milesBetween(location.lat, location.lon, lat, lon) : null,
-            cityLabel: location.label
-          };
-        });
-        if (!places.length) {
-          onError('No restaurants found',
-            "We couldn't find any restaurants within " + radiusMiles + ' mi of ' + location.label + '. Pick a bigger distance and search again.', false);
-          return;
-        }
-        restaurantArray = places;
-        restaurantSearchKey = searchKey;
-        onSuccess();
-      },
-      error: function (data) {
-        console.log('Overpass Error:', data);
-        onError("Couldn't load a restaurant", 'The restaurant service is busy right now. Wait a moment, then try again.', true);
-      }
-    });
-  }, function () {
-    setCityError('We couldn\'t find "' + city + '". Check the spelling, or add the state, like "Irvine, CA".');
-    onError("We couldn't find that city",
-      'Check the spelling of "' + city + '", or add the state or country, like "Irvine, CA".', false);
-  }, function () {
-    onError("Couldn't look up that city", "The map service didn't respond. Check your connection and try again.", true);
-  });
-}
-
-// Looks up a city name on OpenStreetMap. Calls onFound({ lat, lon, label }),
-// onNotFound() when there's no match, or onError() when the lookup fails.
-function findCity(city, onFound, onNotFound, onError) {
-  var cacheKey = city.toLowerCase();
-  if (cityLocations[cacheKey]) {
-    onFound(cityLocations[cacheKey]);
-    return;
-  }
-  $.ajax({
-    url: GEOCODE_URL,
-    method: 'GET',
-    data: { q: city, format: 'jsonv2', limit: 1, addressdetails: 0 },
-    success: function (found) {
-      if (!found || !found.length) {
-        onNotFound();
-        return;
-      }
-      cityLocations[cacheKey] = {
-        lat: Number(found[0].lat),
-        lon: Number(found[0].lon),
-        label: found[0].name || city
-      };
-      onFound(cityLocations[cacheKey]);
-    },
-    error: function (data) {
-      console.log('Nominatim Error:', data);
-      onError();
-    }
-  });
-}
-
-// Picks a random item, avoiding the current one when there's a choice
-function pickRandom(list, current) {
-  if (list.length === 1) return list[0];
-  var choice;
-  do {
-    choice = list[Math.floor(Math.random() * list.length)];
-  } while (choice === current);
-  return choice;
-}
-
-// ---------- Rendering ----------
-
-function shuffleMovie() {
-  if (!movieArray || !movieArray.length) return;
-  currentMovie = pickRandom(movieArray, currentMovie);
-  renderMovie(currentMovie);
-}
-
-function shufflePlace() {
-  if (!restaurantArray || !restaurantArray.length) return;
-  currentPlace = pickRandom(restaurantArray, currentPlace);
-  renderRestaurant(currentPlace);
+function pickMovie(list) {
+  list = list || state.movies[state.genre];
+  if (!list || !list.length) return;
+  state.movie = pickFresh(list, 'movie', function (movie) { return movie.title; });
+  renderMovie(state.movie);
+  updateControls();
 }
 
 function renderMovie(movie) {
-  var posterUrl = movie.poster;
-  var meta = [movie.year, movie.rating ? '★ ' + movie.rating.toFixed(1) : ''].filter(Boolean).join(' · ');
+  var body = el('div', 'movie');
 
-  movieCard.innerHTML = '';
-  movieCard.setAttribute('aria-busy', 'false');
-
-  var media = el('div', 'card-media poster');
-  var backdrop = el('img', 'backdrop');
-  backdrop.src = posterUrl;
-  backdrop.alt = '';
-  var poster = el('img', 'poster-img');
-  poster.src = posterUrl;
-  poster.alt = 'Poster for ' + movie.title;
-  // if the poster can't load, show a plain placeholder instead of a broken image
+  var posterWrap = el('div', 'poster');
+  var poster = el('img');
+  poster.src = movie.poster;
+  poster.alt = '';
+  poster.width = 342;
+  poster.height = 513;
+  // if the poster can't load, show the title on a plain panel instead of a broken image
   poster.onerror = function () {
-    var fallback = el('div', 'poster-fallback', movie.title);
+    var fallback = el('span', 'poster-fallback', movie.title);
     fallback.setAttribute('aria-hidden', 'true');
-    backdrop.remove();
     poster.replaceWith(fallback);
   };
-  media.append(backdrop, poster, el('span', 'card-label', 'Watch this'));
+  posterWrap.append(poster);
 
-  var body = el('div', 'card-body');
-  body.append(el('h3', 'card-title', movie.title));
-  if (meta) body.append(el('p', 'card-meta', meta));
-  if (movie.overview) body.append(el('p', 'card-text', movie.overview));
-
-  var actions = el('div', 'card-actions');
-  actions.append(actionButton('Shuffle movie', SHUFFLE_ICON, function () {
-    shuffleMovie();
-    announce('New movie: ' + currentMovie.title + '.');
-  }));
-  if (movie.link) actions.append(actionLink('Movie details', INFO_ICON, movie.link));
-
-  movieCard.append(media, body, actions);
-}
-
-function renderRestaurant(place) {
-  var tags = place.tags;
-  var cuisines = getCuisines(tags);
-  var address = getAddress(tags);
-
-  var imageUrl = null;
-  for (var i = 0; i < cuisines.length; i++) {
-    if (cuisineImage.hasOwnProperty(cuisines[i])) {
-      imageUrl = cuisineImage[cuisines[i]];
-      break;
-    }
+  var info = el('div', 'info');
+  info.append(el('h3', 'pick-title', movie.title));
+  var meta = [movie.year, movie.rating ? '★ ' + movie.rating.toFixed(1) : ''].filter(Boolean);
+  if (meta.length) info.append(el('p', 'pick-meta', meta.join(' · ')));
+  if (movie.overview) info.append(el('p', 'pick-text', movie.overview));
+  if (movie.link) {
+    var actions = el('div', 'actions');
+    actions.append(linkButton('Details on ' + movie.linkLabel, movie.link, 'btn-secondary', EXTERNAL_ICON));
+    info.append(actions);
   }
 
-  placeCard.innerHTML = '';
-  placeCard.setAttribute('aria-busy', 'false');
+  body.append(posterWrap, info);
+  swapContent(movieBody, body);
+}
 
-  var media = el('div', 'card-media');
-  var photo = el('img');
-  photo.src = imageUrl || './images/food-image.png';
-  photo.alt = '';
-  media.append(photo, el('span', 'card-label', 'Eat this'), el('span', 'photo-note', 'Example photo'));
+// ---------- Restaurants ----------
 
+function loadPlaces(knownLocation) {
+  var location = state.location;
+  setLoading('place', true);
+  cuisineSelect.disabled = true;
+
+  var found = knownLocation ? Promise.resolve(knownLocation) : findCity(location.city);
+  found.then(function (city) {
+    location.lat = city.lat;
+    location.lon = city.lon;
+    location.label = city.label;
+    return getPlaces(location);
+  }).then(function (places) {
+    if (location !== state.location) return; // the visitor changed location meanwhile
+    setLoading('place', false);
+    if (!places.length) {
+      showMessage(placeBody, 'No restaurants found',
+        "We couldn't find restaurants within " + location.radiusMiles + ' mi of ' + location.city + '. Try a bigger distance.',
+        'Change distance', openLocationDialog);
+      updateControls();
+      return;
+    }
+    state.places = places;
+    buildCuisineOptions(places);
+    pickPlace();
+    announce('Eat at ' + state.place.name + '.');
+  }).catch(function (reason) {
+    if (location !== state.location) return;
+    console.log('Restaurant error:', reason);
+    setLoading('place', false);
+    if (reason === 'not-found') {
+      showMessage(placeBody, "We couldn't find that city",
+        'Check the spelling of "' + location.city + '", or add the state, like "Irvine, CA".',
+        'Change location', openLocationDialog);
+    } else {
+      showMessage(placeBody, "Couldn't load restaurants",
+        'The restaurant service is busy right now. Wait a moment, then try again.',
+        'Try again', function () { loadPlaces(); });
+    }
+    updateControls();
+  });
+}
+
+// Looks up a city on OpenStreetMap. Resolves with { lat, lon, label },
+// or rejects with 'not-found' or 'error'.
+function findCity(city) {
+  var key = city.toLowerCase();
+  if (cityLocations[key]) return Promise.resolve(cityLocations[key]);
+  var url = GEOCODE_URL + '?' + new URLSearchParams({ q: city, format: 'jsonv2', limit: 1 });
+  return getJson(url).then(function (found) {
+    if (!found || !found.length) throw 'not-found';
+    cityLocations[key] = { lat: Number(found[0].lat), lon: Number(found[0].lon), label: found[0].name || city };
+    return cityLocations[key];
+  }, function (error) {
+    console.log('Nominatim error:', error);
+    throw 'error';
+  });
+}
+
+function getPlaces(location) {
+  var query = '[out:json][timeout:25];' +
+    'nwr["amenity"="restaurant"]["name"](around:' + Math.round(location.radiusMiles * METERS_PER_MILE) + ',' + location.lat + ',' + location.lon + ');' +
+    'out center tags 300;';
+  return getJson(OVERPASS_URL, { method: 'POST', body: new URLSearchParams({ data: query }) }, OVERPASS_TIMEOUT_MS)
+    .then(function (data) {
+      return (data.elements || []).map(function (element) {
+        var tags = element.tags || {};
+        var lat = element.lat !== undefined ? element.lat : element.center && element.center.lat;
+        var lon = element.lon !== undefined ? element.lon : element.center && element.center.lon;
+        return {
+          name: tags.name,
+          cuisines: (tags.cuisine || '').toLowerCase().split(/[;,]\s*/).filter(Boolean),
+          address: getAddress(tags),
+          hours: tags.opening_hours || '',
+          phone: tags.phone || tags['contact:phone'] || '',
+          website: tags.website || tags['contact:website'] || '',
+          lat: lat,
+          lon: lon,
+          distanceMiles: lat !== undefined ? milesBetween(location.lat, location.lon, lat, lon) : null
+        };
+      });
+    });
+}
+
+// Fills the cuisine filter with the cuisines that are actually nearby, most common first
+function buildCuisineOptions(places) {
+  var counts = {};
+  places.forEach(function (place) {
+    place.cuisines.forEach(function (cuisine) { counts[cuisine] = (counts[cuisine] || 0) + 1; });
+  });
+  var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).slice(0, 12);
+
+  cuisineSelect.innerHTML = '';
+  cuisineSelect.append(new Option('Any cuisine (' + places.length + ')', ''));
+  top.forEach(function (cuisine) {
+    cuisineSelect.append(new Option(formatCuisine(cuisine) + ' (' + counts[cuisine] + ')', cuisine));
+  });
+  cuisineSelect.value = '';
+  state.cuisine = '';
+  cuisineSelect.disabled = top.length === 0;
+}
+
+function pickPlace() {
+  if (!state.places) return;
+  var cuisine = state.cuisine;
+  var list = cuisine ? state.places.filter(function (place) { return place.cuisines.indexOf(cuisine) !== -1; }) : state.places;
+  state.place = pickFresh(list, 'place', function (place) { return place.name + place.lat; });
+  renderPlace(state.place);
+  updateControls();
+}
+
+function renderPlace(place) {
+  var body = el('div', 'place');
+
+  var info = el('div', 'info');
+  info.append(el('h3', 'pick-title', place.name));
   var meta = [];
   if (typeof place.distanceMiles === 'number') {
-    meta.push(place.distanceMiles < 0.1 ? '< 0.1 mi' : place.distanceMiles.toFixed(1) + ' mi');
+    meta.push(place.distanceMiles < 0.1 ? 'Under 0.1 mi away' : place.distanceMiles.toFixed(1) + ' mi away');
   }
-  if (cuisines.length) meta.push(cuisines.slice(0, 2).map(formatCuisine).join(', '));
+  if (place.cuisines.length) meta.push(place.cuisines.slice(0, 2).map(formatCuisine).join(', '));
+  if (meta.length) info.append(el('p', 'pick-meta', meta.join(' · ')));
 
-  var body = el('div', 'card-body');
-  body.append(el('h3', 'card-title', tags.name));
-  if (meta.length) body.append(el('p', 'card-meta', meta.join(' · ')));
+  var details = el('dl', 'details');
+  if (place.address) addDetail(details, 'Address', place.address);
+  if (place.hours) addDetail(details, 'Hours', place.hours.replace(/;\s*/g, '; '));
+  if (details.childNodes.length) info.append(details);
+  body.append(info);
 
-  var details = el('ul', 'card-details');
-  if (address) details.append(el('li', null, address));
-  if (tags.opening_hours) details.append(el('li', null, 'Hours: ' + tags.opening_hours));
-  var phone = tags.phone || tags['contact:phone'];
-  if (phone) {
-    var phoneItem = el('li');
-    var phoneLink = el('a', null, phone);
-    phoneLink.href = 'tel:' + phone.replace(/[^\d+]/g, '');
-    phoneItem.append(phoneLink);
-    details.append(phoneItem);
+  if (place.lat !== undefined) {
+    var d = 0.006;
+    var map = el('iframe', 'map');
+    map.title = 'Map of ' + place.name;
+    map.loading = 'lazy';
+    map.tabIndex = -1;
+    map.src = 'https://www.openstreetmap.org/export/embed.html?' + new URLSearchParams({
+      bbox: [place.lon - d, place.lat - d * 0.6, place.lon + d, place.lat + d * 0.6].join(','),
+      layer: 'mapnik',
+      marker: place.lat + ',' + place.lon
+    });
+    body.append(map);
   }
-  if (details.childNodes.length) body.append(details);
 
-  var actions = el('div', 'card-actions');
-  actions.append(
-    actionButton('Shuffle restaurant', SHUFFLE_ICON, function () {
-      shufflePlace();
-      announce('New restaurant: ' + currentPlace.tags.name + '.');
-    }),
-    actionLink('Get directions', MAP_ICON,
-      'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(tags.name + ', ' + (address || place.cityLabel)), true)
-  );
-
-  placeCard.append(media, body, actions);
-}
-
-// Placeholder shaped like a result card, shown while loading
-function showSkeleton(card) {
-  card.innerHTML = '';
-  card.setAttribute('aria-busy', 'true');
-  var body = el('div', 'card-body');
-  body.append(
-    el('div', 'skeleton skeleton-title'),
-    lineSkeleton('40%'),
-    lineSkeleton('100%'),
-    lineSkeleton('85%')
-  );
-  card.append(el('div', 'skeleton skeleton-media'), body);
-}
-
-function lineSkeleton(width) {
-  var line = el('div', 'skeleton skeleton-line');
-  line.style.width = width;
-  return line;
-}
-
-// Error or empty state inside a card, with an optional "Try again" button
-function showCardMessage(card, label, title, text, onRetry) {
-  card.innerHTML = '';
-  card.setAttribute('aria-busy', 'false');
-  var box = el('div', 'card-message');
-  box.append(el('span', 'card-label', label), el('h3', 'card-title', title), el('p', 'card-text', text));
-  if (onRetry) {
-    box.append(actionButton('Try again', null, onRetry));
+  var actions = el('div', 'actions');
+  var query = place.name + ', ' + (place.address || state.location.city);
+  actions.append(linkButton('Directions', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query), 'btn-primary', MAP_ICON));
+  if (place.phone) {
+    actions.append(linkButton('Call', 'tel:' + place.phone.replace(/[^\d+]/g, ''), 'btn-secondary', PHONE_ICON, true));
   }
-  card.append(box);
+  if (place.website && /^https?:\/\//.test(place.website)) {
+    actions.append(linkButton('Website', place.website, 'btn-secondary', EXTERNAL_ICON));
+  }
+  body.append(actions);
+
+  swapContent(placeBody, body);
 }
 
-function actionButton(label, icon, onClick) {
-  var button = el('button', 'btn btn-secondary btn-small');
+function addDetail(list, term, value) {
+  var row = el('div');
+  row.append(el('dt', null, term), el('dd', null, value));
+  list.append(row);
+}
+
+// ---------- Shuffle, keep, share ----------
+
+function shuffle() {
+  var changed = [];
+  if (!state.kept.movie && state.movie) {
+    pickMovie();
+    changed.push('Watch ' + state.movie.title + '.');
+  }
+  if (!state.kept.place && state.place) {
+    pickPlace();
+    changed.push('Eat at ' + state.place.name + '.');
+  }
+  if (changed.length) announce(changed.join(' '));
+}
+
+function toggleKeep(slot) {
+  setKept(slot, !state.kept[slot]);
+  var item = slot === 'movie' ? state.movie.title : state.place.name;
+  announce((state.kept[slot] ? 'Keeping ' : 'No longer keeping ') + item + '.');
+}
+
+function setKept(slot, kept) {
+  state.kept[slot] = kept;
+  var button = keepButtons[slot];
+  button.setAttribute('aria-pressed', String(kept));
+  button.querySelector('.keep-text').textContent = kept ? 'Kept' : 'Keep';
+  (slot === 'movie' ? movieSlot : placeSlot).classList.toggle('is-kept', kept);
+  updateControls();
+}
+
+function updateControls() {
+  var canShuffle = (!state.kept.movie && state.movie) || (!state.kept.place && state.place);
+  btnShuffle.disabled = !canShuffle || state.loading.movie || state.loading.place;
+  if (state.kept.movie && state.kept.place) {
+    shuffleText.textContent = "You're all set";
+  } else if (state.kept.movie || !state.movie) {
+    shuffleText.textContent = 'Shuffle restaurant';
+  } else if (state.kept.place || !state.place) {
+    shuffleText.textContent = 'Shuffle movie';
+  } else {
+    shuffleText.textContent = 'Shuffle both';
+  }
+  keepButtons.movie.disabled = !state.movie || state.loading.movie;
+  keepButtons.place.disabled = !state.place || state.loading.place;
+  btnShare.disabled = !(state.movie || state.place);
+}
+
+function sharePlan() {
+  var lines = ['Tonight:'];
+  if (state.movie) lines.push('Watch ' + state.movie.title + (state.movie.year ? ' (' + state.movie.year + ')' : ''));
+  if (state.place) lines.push('Eat at ' + state.place.name + (state.place.address ? ', ' + state.place.address : ''));
+  var text = lines.join('\n');
+
+  if (navigator.share) {
+    navigator.share({ title: "Tonight's plan", text: text }).catch(function () { });
+    return;
+  }
+  if (!navigator.clipboard) {
+    toast("Your browser can't copy the plan here.");
+    return;
+  }
+  navigator.clipboard.writeText(text).then(function () {
+    toast('Plan copied. Paste it in a message.');
+  }, function () {
+    toast("Couldn't copy the plan. Your browser blocked it.");
+  });
+}
+
+// ---------- Display helpers ----------
+
+function setLoading(slot, isLoading) {
+  state.loading[slot] = isLoading;
+  var slotEl = slot === 'movie' ? movieSlot : placeSlot;
+  slotEl.setAttribute('aria-busy', String(isLoading));
+  if (isLoading) {
+    var body = slot === 'movie' ? movieBody : placeBody;
+    body.innerHTML = '';
+    body.append(slot === 'movie' ? skeletonMovie() : skeletonPlace());
+  }
+  updateControls();
+}
+
+function skeletonMovie() {
+  var wrap = el('div', 'movie');
+  var info = el('div', 'info');
+  info.append(skeleton('title'), skeleton('line', '35%'), skeleton('line'), skeleton('line'), skeleton('line', '70%'));
+  wrap.append(skeleton('poster'), info);
+  return wrap;
+}
+
+function skeletonPlace() {
+  var wrap = el('div', 'place');
+  var info = el('div', 'info');
+  info.append(skeleton('title'), skeleton('line', '45%'), skeleton('line', '80%'));
+  wrap.append(info, skeleton('map'));
+  return wrap;
+}
+
+function skeleton(kind, width) {
+  var node = el('div', 'skeleton skeleton-' + kind);
+  node.setAttribute('aria-hidden', 'true');
+  if (width) node.style.width = width;
+  return node;
+}
+
+// Error or empty state inside a slot, with a recovery action
+function showMessage(container, title, text, actionLabel, onAction) {
+  var box = el('div', 'message');
+  box.append(el('h3', 'pick-title', title), el('p', 'pick-text', text));
+  var button = el('button', 'btn btn-secondary', actionLabel);
   button.type = 'button';
-  button.innerHTML = (icon || '') + '<span></span>';
-  button.lastChild.textContent = label;
-  button.addEventListener('click', onClick);
-  return button;
+  button.addEventListener('click', onAction);
+  box.append(button);
+  container.innerHTML = '';
+  container.append(box);
 }
 
-function actionLink(label, icon, href, primary) {
-  var link = el('a', 'btn btn-small ' + (primary ? 'btn-primary' : 'btn-secondary'));
+// replaces a slot's content with a short fade, so each shuffle reads as a change
+function swapContent(container, content) {
+  container.innerHTML = '';
+  content.classList.add('enter');
+  container.append(content);
+}
+
+function linkButton(label, href, style, icon, sameTab) {
+  var link = el('a', 'btn ' + style);
   link.href = href;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.innerHTML = icon + '<span></span>';
-  link.lastChild.textContent = label;
+  link.innerHTML = icon || '';
+  link.append(el('span', null, label));
+  if (!sameTab) {
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.append(el('span', 'sr-only', ' (opens in a new tab)'));
+  }
   return link;
+}
+
+function toast(text) {
+  var node = document.getElementById('toast');
+  if (!node) {
+    node = el('div', 'toast');
+    node.id = 'toast';
+    node.setAttribute('aria-hidden', 'true'); // screen readers hear it through statusMessage
+    document.body.append(node);
+  }
+  node.textContent = text;
+  node.classList.add('show');
+  announce(text);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { node.classList.remove('show'); }, 3000);
+}
+
+function announce(text) {
+  statusMessage.textContent = text;
+}
+
+// Picks a random item, skipping ones shown recently when there's a choice
+function pickFresh(list, slot, keyOf) {
+  var recent = state.recent[slot];
+  var fresh = list.filter(function (item) { return recent.indexOf(keyOf(item)) === -1; });
+  if (!fresh.length) {
+    // everything has been shown: start over, but still avoid the current pick
+    var current = slot === 'movie' ? state.movie : state.place;
+    fresh = list.length > 1 ? list.filter(function (item) { return item !== current; }) : list;
+    recent.length = 0;
+  }
+  var choice = fresh[Math.floor(Math.random() * fresh.length)];
+  recent.push(keyOf(choice));
+  if (recent.length > RECENT_LIMIT) recent.shift();
+  return choice;
+}
+
+// fetch() that parses JSON and gives up after `timeoutMs`
+function getJson(url, options, timeoutMs) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, timeoutMs || REQUEST_TIMEOUT_MS);
+  options = Object.assign({ signal: controller.signal }, options);
+  return fetch(url, options).then(function (response) {
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  }).finally(function () { clearTimeout(timer); });
 }
 
 // creates an element with an optional class and text
@@ -519,8 +710,6 @@ function el(tag, className, text) {
   return node;
 }
 
-// ---------- Helpers ----------
-
 // Straight-line distance between two points, in miles
 function milesBetween(lat1, lon1, lat2, lon2) {
   var toRadians = Math.PI / 180;
@@ -529,11 +718,6 @@ function milesBetween(lat1, lon1, lat2, lon2) {
   var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(lat1 * toRadians) * Math.cos(lat2 * toRadians) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-// OpenStreetMap cuisine tag "mexican;tex-mex" -> ['mexican', 'tex-mex']
-function getCuisines(tags) {
-  return (tags.cuisine || '').toLowerCase().split(/[;,]\s*/).filter(Boolean);
 }
 
 // Builds "123 Main St, Irvine, CA 92618" from OpenStreetMap address tags
