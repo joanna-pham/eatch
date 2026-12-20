@@ -1,22 +1,28 @@
 /* ---------- Design tokens ---------- */
 :root {
-  /* 60% warm neutral, 30% ink, 10% coral accent */
-  --bg: #FBF6F1;
+  /* Palette: coolors.co/palette/01161e-124559-598392-aec3b0-eff6e0
+     60% cream background, 30% deep teal / night, 10% sage + steel accents */
+  --night: #01161E;
+  --deep: #124559;
+  --steel: #598392;
+  --sage: #AEC3B0;
+  --cream: #EFF6E0;
+
+  --bg: var(--cream);
   --surface: #FFFFFF;
-  --border: #EAE3DC;
-  --ink: #2B2E38;
-  --slate: #4D5262;
-  --muted: #6B6F7B;
-  --coral: #D4595C;        /* brand; matches the logo background */
-  --coral-strong: #B8434A; /* buttons and links: 5.3:1 with white */
-  --coral-soft: #FBE9E7;
-  --mint: #A3D6CA;
+  --border: #D3DFCF;          /* decorative card borders */
+  --control-border: var(--steel); /* inputs and chips: 4.1:1 on white */
+  --ink: var(--night);         /* body text: 18.5:1 on white */
+  --text-secondary: var(--deep); /* secondary text: 10.4:1 on white */
+  --primary: var(--deep);      /* buttons, selected chips, links */
+  --primary-hover: var(--night);
+  --tint: #DCE7D5;             /* sage mixed with cream, for soft fills */
   --error: #B3261E;
 
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --shadow: 0 1px 2px rgba(43, 46, 56, .06), 0 4px 16px rgba(43, 46, 56, .06);
+  --shadow: 0 1px 2px rgba(1, 22, 30, .05), 0 4px 16px rgba(1, 22, 30, .06);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -58,7 +64,8 @@ p {
 }
 
 a {
-  color: var(--coral-strong);
+  color: var(--primary);
+  text-underline-offset: 2px;
 }
 
 img {
@@ -71,7 +78,7 @@ img {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -86,7 +93,7 @@ img {
 
 /* ---------- Top bar ---------- */
 .topbar {
-  background: var(--slate);
+  background: var(--night);
   padding: var(--space-3) var(--space-4);
   display: flex;
   justify-content: center;
@@ -99,20 +106,20 @@ img {
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
-  color: #F2A65A;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: .08em;
+  color: var(--cream);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .06em;
   text-decoration: none;
   transition: color var(--fast) var(--ease);
 }
 
 .brand:hover {
-  color: var(--mint);
+  color: var(--sage);
 }
 
 .brand:focus-visible {
-  outline-color: var(--mint);
+  outline-color: var(--sage);
 }
 
 .brand-icon {
@@ -123,8 +130,8 @@ img {
 
 /* ---------- Hero ---------- */
 .hero {
-  background: var(--coral);
-  color: #FFFFFF;
+  background: var(--sage);
+  color: var(--ink);
   text-align: center;
   padding: var(--space-4) var(--space-4) 88px;
 }
@@ -136,22 +143,22 @@ img {
 }
 
 .hero-title {
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1.2;
-  font-weight: 800;
+  font-weight: 700;
   max-width: 20ch;
   margin: 0 auto var(--space-2);
 }
 
 .hero-subtitle {
-  /* 19px bold counts as large text, so white on coral passes contrast */
-  font-size: 19px;
-  font-weight: 700;
+  color: var(--deep);
+  font-size: 18px;
+  font-weight: 400;
   max-width: 34ch;
   margin: 0 auto;
 }
 
-/* once there are results, the hero shrinks to a thin coral band */
+/* once there are results, the hero shrinks to a thin sage band */
 .has-results .hero {
   padding: 0 0 56px;
 }
@@ -189,15 +196,15 @@ img {
   margin-bottom: var(--space-2);
   padding: 0;
   font-size: 14px;
-  font-weight: 700;
-  color: var(--slate);
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .text-input {
   width: 100%;
   min-height: 48px;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid #CFC7BF;
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
@@ -205,17 +212,19 @@ img {
   transition: border-color var(--fast) var(--ease);
 }
 
+/* placeholder: 4.1:1 on white */
 .text-input::placeholder {
-  color: var(--muted);
+  color: var(--steel);
 }
 
 .text-input:hover {
-  border-color: var(--slate);
+  border-color: var(--deep);
 }
 
 .text-input:focus-visible {
-  outline-offset: 0;
-  border-color: var(--ink);
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(18, 69, 89, .25);
 }
 
 .text-input[aria-invalid="true"] {
@@ -257,27 +266,28 @@ img {
   align-items: center;
   min-height: 44px;
   padding: 0 var(--space-4);
-  border: 1px solid #CFC7BF;
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   background: var(--surface);
-  color: var(--slate);
+  color: var(--deep);
   font-size: 15px;
   font-weight: 600;
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
 .chip input:hover + span {
-  border-color: var(--slate);
+  border-color: var(--deep);
+  background: var(--cream);
 }
 
 .chip input:checked + span {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #FFFFFF;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--cream);
 }
 
 .chip input:focus-visible + span {
-  outline: 3px solid var(--ink);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -292,7 +302,7 @@ img {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
@@ -308,22 +318,23 @@ img {
 }
 
 .btn-primary {
-  background: var(--coral-strong);
-  color: #FFFFFF;
+  background: var(--primary);
+  color: var(--cream);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #A33A41;
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
   background: var(--surface);
-  border-color: #CFC7BF;
-  color: var(--ink);
+  border-color: var(--control-border);
+  color: var(--deep);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  border-color: var(--ink);
+  border-color: var(--deep);
+  background: var(--cream);
 }
 
 .btn-small {
@@ -362,7 +373,7 @@ img {
 .results-title {
   font-size: 24px;
   line-height: 1.25;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .results-title:focus {
@@ -370,7 +381,7 @@ img {
 }
 
 .results-subtitle {
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 15px;
 }
 
@@ -401,10 +412,17 @@ img {
 .card-media {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: var(--coral-soft);
+  background: var(--tint);
 }
 
-.card-media img {
+.card-media {
+  overflow: hidden;
+}
+
+/* fill the 16:9 box whatever the photo's own shape */
+.card-media:not(.poster) > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -416,7 +434,7 @@ img {
   justify-content: center;
   align-items: center;
   overflow: hidden;
-  background: var(--ink);
+  background: var(--night);
 }
 
 .card-media.poster .backdrop {
@@ -442,12 +460,10 @@ img {
   left: var(--space-3);
   padding: var(--space-1) var(--space-3);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--cream);
+  color: var(--night);
   font-size: 13px;
-  font-weight: 800;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .photo-note {
@@ -456,8 +472,8 @@ img {
   bottom: var(--space-2);
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
-  background: rgba(43, 46, 56, .75);
-  color: #FFFFFF;
+  background: rgba(1, 22, 30, .75);
+  color: var(--cream);
   font-size: 12px;
 }
 
@@ -472,17 +488,17 @@ img {
 .card-title {
   font-size: 22px;
   line-height: 1.25;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .card-meta {
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 15px;
   font-weight: 600;
 }
 
 .card-text {
-  color: var(--slate);
+  color: var(--ink);
   font-size: 15px;
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -496,7 +512,7 @@ img {
   padding: 0;
   display: grid;
   gap: var(--space-1);
-  color: var(--slate);
+  color: var(--ink);
   font-size: 15px;
 }
 
@@ -524,7 +540,7 @@ img {
 
 .card-message .card-label {
   position: static;
-  background: var(--coral-soft);
+  background: var(--tint);
   margin-bottom: var(--space-2);
 }
 
@@ -534,7 +550,7 @@ img {
 
 /* ---------- Skeleton (loading) ---------- */
 .skeleton {
-  background: #EFE9E3;
+  background: var(--tint);
   border-radius: var(--radius-sm);
   animation: pulse 1.4s ease-in-out infinite;
 }
@@ -564,7 +580,7 @@ img {
   max-width: 960px;
   margin: var(--space-7) auto 0;
   padding: var(--space-5) var(--space-4) var(--space-6);
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 13px;
   text-align: center;
 }
